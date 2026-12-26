@@ -135,7 +135,34 @@ custom_packages() {
     done
 
     # Download other luci-app-xxx
-    # ......
+
+    # Download the OpenClash plugin (ipk and apk) from the latest GitHub release
+    openclash_api="https://api.github.com/repos/vernesong/OpenClash/releases/latest"
+    openclash_plugin_list=($(curl -fsSL "${openclash_api}" | grep "browser_download_url" | grep -oE "https[^\" ]+\.(ipk|apk)"))
+    [[ "${#openclash_plugin_list[@]}" -gt "0" ]] || error_msg "Failed to get the OpenClash download URLs from [ ${openclash_api} ]"
+    for plugin_url in "${openclash_plugin_list[@]}"; do
+        curl -fsSOJL "${plugin_url}"
+        [[ "${?}" -eq "0" ]] && echo -e "${INFO} The [ ${plugin_url} ] is downloaded successfully."
+    done
+
+    # Download and extract the Mihomo (Clash.Meta) kernel as /etc/openclash/core/clash_meta
+    # Kernel source: vernesong/mihomo (rolling Prerelease-Alpha). To switch back to
+    # MetaCubeX/mihomo, comment out the two lines below and uncomment the two original lines.
+    mihomo_api="https://api.github.com/repos/vernesong/mihomo/releases/tags/Prerelease-Alpha"
+    mihomo_kernel_url="$(curl -fsSL "${mihomo_api}" | grep "browser_download_url" | grep -oE "https[^\" ]+/mihomo-linux-arm64[^\" ]+\.gz" | head -n1)"
+    # Original kernel source (MetaCubeX/mihomo), kept commented out for later switching:
+    #mihomo_api="https://api.github.com/repos/MetaCubeX/mihomo/releases/latest"
+    #mihomo_kernel_url="$(curl -fsSL "${mihomo_api}" | grep "browser_download_url" | grep -oE "https[^\" ]+/mihomo-linux-arm64-v[^\" ]+\.gz" | head -n1)"
+    [[ -n "${mihomo_kernel_url}" ]] || error_msg "Failed to get the mihomo-linux-arm64 download URL from [ ${mihomo_api} ]"
+
+    openclash_core_path="${custom_files_path}/etc/openclash/core"
+    mkdir -p "${openclash_core_path}"
+    curl -fsSL "${mihomo_kernel_url}" -o "${openclash_core_path}/mihomo.gz"
+    [[ "${?}" -eq "0" ]] || error_msg "Failed to download: [ ${mihomo_kernel_url} ]"
+    gzip -dc "${openclash_core_path}/mihomo.gz" >"${openclash_core_path}/clash_meta" || error_msg "Failed to extract: [ ${mihomo_kernel_url} ]"
+    rm -f "${openclash_core_path}/mihomo.gz"
+    chmod +x "${openclash_core_path}/clash_meta"
+    echo -e "${INFO} The [ ${mihomo_kernel_url} ] is extracted to [ ${openclash_core_path}/clash_meta ]."
 
     # Remove the packages that are not needed based on the Image Builder type (APK or OPKG)
     if grep -q "CONFIG_USE_APK=y" ../.config; then
@@ -201,23 +228,25 @@ rebuild_firmware() {
 
     # Selecting default packages, lib, theme, app and i18n, etc.
     my_packages="\
-        acpid attr base-files bash bc blkid block-mount blockd bsdtar btrfs-progs busybox bzip2 \
-        cgi-io chattr comgt comgt-ncm containerd coremark coreutils coreutils-base64 coreutils-nohup \
-        coreutils-truncate curl docker docker-compose dockerd dosfstools dumpe2fs e2freefrag e2fsprogs \
-        ethtool exfat-mkfs f2fs-tools f2fsck fdisk gawk getopt git gzip hostapd-common iconv iw iwinfo jq \
-        jshn kmod-brcmfmac kmod-brcmutil kmod-cfg80211 kmod-mac80211 libjson-script liblucihttp \
-        liblucihttp-lua losetup lsattr lsblk lscpu mkf2fs mount-utils openssl-util parted \
-        perl-http-date perlbase-file perlbase-getopt perlbase-time perlbase-unicode perlbase-utf8 \
-        pigz ppp ppp-mod-pppoe pv rename resize2fs runc tar tini ttyd tune2fs \
-        uclient-fetch uhttpd uhttpd-mod-ubus unzip uqmi usb-modeswitch uuidgen wget-ssl whereis \
-        which wpad-mesh-openssl wwan xfs-fsck xfs-mkfs xz xz-utils ziptool zoneinfo-asia zoneinfo-core zstd \
+        acpid attr base-files bash bc blkid block-mount blockd bsdtar busybox bzip2 \
+        cgi-io chattr coreutils coreutils-base64 coreutils-nohup coreutils-truncate curl \
+        dosfstools dumpe2fs e2freefrag e2fsprogs ethtool exfat-mkfs fdisk gawk getopt git gzip \
+        hostapd-common iconv iw iwinfo jq jshn kmod-brcmfmac kmod-brcmutil kmod-cfg80211 \
+        kmod-mac80211 libjson-script liblucihttp liblucihttp-lua losetup lsattr lsblk lscpu \
+        mount-utils openssl-util parted perl-http-date perlbase-file perlbase-getopt perlbase-time \
+        perlbase-unicode perlbase-utf8 pigz ppp ppp-mod-pppoe pv rename resize2fs tar tune2fs \
+        uclient-fetch uhttpd uhttpd-mod-ubus unzip usb-modeswitch uuidgen wget-ssl whereis \
+        which wpad-mesh-openssl xz xz-utils ziptool zoneinfo-asia zoneinfo-core zstd \
         \
         luci luci-base luci-compat luci-i18n-base-zh-cn luci-lib-base \
         luci-lib-ip luci-lib-ipkg luci-lib-jsonc luci-lib-nixio luci-mod-admin-full luci-mod-network \
-        luci-mod-status luci-mod-system luci-proto-3g luci-proto-ipip luci-proto-ipv6 \
-        luci-proto-ncm luci-proto-openconnect luci-proto-ppp luci-proto-qmi luci-proto-relay \
+        luci-mod-status luci-mod-system luci-proto-ipip luci-proto-ipv6 luci-proto-ppp \
+        luci-proto-relay \
         \
         luci-app-amlogic luci-i18n-amlogic-zh-cn \
+        \
+        -dnsmasq dnsmasq-full ca-bundle ip-full ruby ruby-yaml \
+        kmod-nft-tproxy kmod-tun kmod-inet-diag luci-app-openclash \
         \
         ${config_list} \
         "
