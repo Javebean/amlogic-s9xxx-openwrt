@@ -62,6 +62,17 @@ error_msg() {
     exit 1
 }
 
+# Query the GitHub API with an authenticated request when GITHUB_TOKEN is available
+# (set via env in GitHub Actions), otherwise fall back to an anonymous request.
+# Anonymous requests are limited to 60/hour per IP and easily return 403 on runners.
+github_api_curl() {
+    if [[ -n "${GITHUB_TOKEN}" ]]; then
+        curl -fsSL -H "Authorization: Bearer ${GITHUB_TOKEN}" -H "Accept: application/vnd.github+json" "${1}"
+    else
+        curl -fsSL "${1}"
+    fi
+}
+
 # Downloading OpenWrt ImageBuilder
 download_imagebuilder() {
     cd ${make_path}
@@ -124,9 +135,9 @@ custom_packages() {
     # Download luci-app-amlogic
     amlogic_api="https://api.github.com/repos/ophub/luci-app-amlogic/releases"
     # Get the latest release version
-    amlogic_plugin_latest_version="$(curl -s ${amlogic_api} | grep -oP '(?<="tag_name": ")[^"]+' | grep "\-js$" | sort -Vur | head -n1)"
+    amlogic_plugin_latest_version="$(github_api_curl "${amlogic_api}" | grep -oP '(?<="tag_name": ")[^"]+' | grep "\-js$" | sort -Vur | head -n1)"
     # Get the download URLs for the latest release assets (ipk or apk files)
-    amlogic_plugin_list=($(curl -s ${amlogic_api} | grep "browser_download_url" | grep -oE "https.*/${amlogic_plugin_latest_version}/.*\.(ipk|apk)"))
+    amlogic_plugin_list=($(github_api_curl "${amlogic_api}" | grep "browser_download_url" | grep -oE "https.*/${amlogic_plugin_latest_version}/.*\.(ipk|apk)"))
 
     # Download the latest release assets
     for plugin_url in "${amlogic_plugin_list[@]}"; do
@@ -138,7 +149,7 @@ custom_packages() {
 
     # Download the OpenClash plugin (ipk and apk) from the latest GitHub release
     openclash_api="https://api.github.com/repos/vernesong/OpenClash/releases/latest"
-    openclash_plugin_list=($(curl -fsSL "${openclash_api}" | grep "browser_download_url" | grep -oE "https[^\" ]+\.(ipk|apk)"))
+    openclash_plugin_list=($(github_api_curl "${openclash_api}" | grep "browser_download_url" | grep -oE "https[^\" ]+\.(ipk|apk)"))
     [[ "${#openclash_plugin_list[@]}" -gt "0" ]] || error_msg "Failed to get the OpenClash download URLs from [ ${openclash_api} ]"
     for plugin_url in "${openclash_plugin_list[@]}"; do
         curl -fsSOJL "${plugin_url}"
@@ -149,10 +160,10 @@ custom_packages() {
     # Kernel source: vernesong/mihomo (rolling Prerelease-Alpha). To switch back to
     # MetaCubeX/mihomo, comment out the two lines below and uncomment the two original lines.
     mihomo_api="https://api.github.com/repos/vernesong/mihomo/releases/tags/Prerelease-Alpha"
-    mihomo_kernel_url="$(curl -fsSL "${mihomo_api}" | grep "browser_download_url" | grep -oE "https[^\" ]+/mihomo-linux-arm64[^\" ]+\.gz" | head -n1)"
+    mihomo_kernel_url="$(github_api_curl "${mihomo_api}" | grep "browser_download_url" | grep -oE "https[^\" ]+/mihomo-linux-arm64[^\" ]+\.gz" | head -n1)"
     # Original kernel source (MetaCubeX/mihomo), kept commented out for later switching:
     #mihomo_api="https://api.github.com/repos/MetaCubeX/mihomo/releases/latest"
-    #mihomo_kernel_url="$(curl -fsSL "${mihomo_api}" | grep "browser_download_url" | grep -oE "https[^\" ]+/mihomo-linux-arm64-v[^\" ]+\.gz" | head -n1)"
+    #mihomo_kernel_url="$(github_api_curl "${mihomo_api}" | grep "browser_download_url" | grep -oE "https[^\" ]+/mihomo-linux-arm64-v[^\" ]+\.gz" | head -n1)"
     [[ -n "${mihomo_kernel_url}" ]] || error_msg "Failed to get the mihomo-linux-arm64 download URL from [ ${mihomo_api} ]"
 
     openclash_core_path="${custom_files_path}/etc/openclash/core"
